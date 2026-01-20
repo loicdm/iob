@@ -1,13 +1,20 @@
 ﻿"use client";
 
 import { useEffect, useState } from "react";
+import { QRCodeCanvas } from "qrcode.react";
 import type { Block } from "@/lib/blockchain";
 
 interface BlockCardProps {
   block: Block;
   isTampered: boolean;
   isHashHighlighted: boolean;
-  onTamper: (index: number, newData: string) => void;
+  showJourneyCode: boolean;
+  onShowJourney: () => void;
+  onTamper: (
+    index: number,
+    newData: string,
+    metadata: { temperature: number; humidity: number; gps: string }
+  ) => void;
   onHoverPreviousHash: (index: number | null) => void;
 }
 
@@ -31,21 +38,33 @@ export default function BlockCard({
   block,
   isTampered,
   isHashHighlighted,
+  showJourneyCode,
+  onShowJourney,
   onTamper,
   onHoverPreviousHash
 }: BlockCardProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(formatData(block.data));
+  const [temperatureDraft, setTemperatureDraft] = useState(block.metadata.temperature);
+  const [humidityDraft, setHumidityDraft] = useState(block.metadata.humidity);
+  const [gpsDraft, setGpsDraft] = useState(block.metadata.gps);
 
   useEffect(() => {
     if (!isEditing) {
       setDraft(formatData(block.data));
+      setTemperatureDraft(block.metadata.temperature);
+      setHumidityDraft(block.metadata.humidity);
+      setGpsDraft(block.metadata.gps);
     }
-  }, [block.data, isEditing]);
+  }, [block.data, block.metadata.gps, block.metadata.humidity, block.metadata.temperature, isEditing]);
 
   const handleSave = () => {
     const nextValue = draft.trim();
-    onTamper(block.index, nextValue);
+    onTamper(block.index, nextValue, {
+      temperature: temperatureDraft,
+      humidity: humidityDraft,
+      gps: gpsDraft.trim()
+    });
     setIsEditing(false);
   };
 
@@ -64,11 +83,15 @@ export default function BlockCard({
     onHoverPreviousHash(null);
   };
 
+  const contractRejected = !block.metadata.isValid;
+
   return (
     <div
       className={`min-w-[260px] max-w-[280px] rounded-2xl border p-5 shadow-[0_30px_60px_-45px_rgba(0,0,0,0.8)] transition-colors ${
         isTampered
           ? "border-[color:var(--color-alert)] bg-[color:var(--color-alert)]/10"
+          : contractRejected
+          ? "border-[color:var(--color-warm)] bg-[color:var(--color-warm)]/10"
           : "border-white/10 bg-[color:var(--color-card)]/90"
       }`}
     >
@@ -80,6 +103,11 @@ export default function BlockCard({
           <p className="text-[0.7rem] text-white/70">{block.timestamp}</p>
         </div>
         <div className="flex items-center gap-2">
+          {contractRejected ? (
+            <span className="rounded-full border border-[color:var(--color-warm)] px-3 py-1 text-[0.55rem] font-semibold uppercase tracking-[0.25em] text-[color:var(--color-warm)]">
+              {"\u26a0\ufe0f"} CONTRACT REJECTED
+            </span>
+          ) : null}
           {isEditing ? (
             <>
               <button
@@ -109,6 +137,64 @@ export default function BlockCard({
         </div>
       </div>
 
+      <div className="mt-5 grid gap-3 text-xs">
+        <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+          <p className="text-[0.6rem] uppercase tracking-[0.3em] text-[color:var(--color-muted)]">
+            Temperature
+          </p>
+          {isEditing ? (
+            <input
+              type="number"
+              min={-30}
+              max={10}
+              step={1}
+              value={temperatureDraft}
+              onChange={(event) => setTemperatureDraft(Number(event.target.value))}
+              className="mt-2 w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-[color:var(--color-accent)]"
+            />
+          ) : (
+            <p className="mt-2 text-base font-semibold text-white/90">
+              {block.metadata.temperature} C
+            </p>
+          )}
+        </div>
+        <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+          <p className="text-[0.6rem] uppercase tracking-[0.3em] text-[color:var(--color-muted)]">
+            Humidity
+          </p>
+          {isEditing ? (
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              value={humidityDraft}
+              onChange={(event) => setHumidityDraft(Number(event.target.value))}
+              className="mt-2 w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-[color:var(--color-accent)]"
+            />
+          ) : (
+            <p className="mt-2 text-base font-semibold text-white/90">
+              {block.metadata.humidity} %
+            </p>
+          )}
+        </div>
+        <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+          <p className="text-[0.6rem] uppercase tracking-[0.3em] text-[color:var(--color-muted)]">
+            GPS
+          </p>
+          {isEditing ? (
+            <input
+              type="text"
+              value={gpsDraft}
+              onChange={(event) => setGpsDraft(event.target.value)}
+              className="mt-2 w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-[color:var(--color-accent)]"
+            />
+          ) : (
+            <p className="mt-2 text-sm text-white/80 break-words">{block.metadata.gps}</p>
+          )}
+        </div>
+      </div>
+
       <div className="mt-5">
         <p className="text-[0.65rem] uppercase tracking-[0.25em] text-[color:var(--color-muted)]">
           Data
@@ -126,6 +212,26 @@ export default function BlockCard({
           </p>
         )}
       </div>
+
+      {showJourneyCode ? (
+        <button
+          type="button"
+          onClick={onShowJourney}
+          className="mt-5 flex w-full items-center gap-3 rounded-xl border border-white/15 bg-white/5 px-3 py-3 text-left transition hover:border-[color:var(--color-accent-strong)]"
+        >
+          <span className="rounded-lg bg-white p-2">
+            <QRCodeCanvas value={block.hash} size={56} />
+          </span>
+          <span>
+            <span className="block text-xs uppercase tracking-[0.25em] text-[color:var(--color-muted)]">
+              Journey QR
+            </span>
+            <span className="mt-1 block text-sm font-medium text-white/90">
+              View product journey map
+            </span>
+          </span>
+        </button>
+      ) : null}
 
       <div className="mt-5">
         <p className="text-[0.65rem] uppercase tracking-[0.25em] text-[color:var(--color-muted)]">
